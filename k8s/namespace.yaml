@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: calculator
+  labels:
+    # Kubernetes refuses pods here that ask for risky permissions.
+    pod-security.kubernetes.io/enforce: restricted

@@ -1,0 +1,38 @@
+# Start this with scripts/up.sh, which first creates the cluster and its network.
+name: calc-practice
+
+services:
+  jenkins:
+    build: ./jenkins
+    ports:
+      - "127.0.0.1:8090:8080"   # only reachable from this computer
+    environment:
+      # Lets Jenkins check out from the local folder mounted below.
+      JAVA_OPTS: -Dhudson.plugins.git.GitSCM.ALLOW_LOCAL_CHECKOUT=true
+      KUBECONFIG: /run/kube/config
+    group_add: ["0"]            # Docker Desktop's socket belongs to group 0
+    volumes:
+      - jenkins_home:/var/jenkins_home
+      - .:/project:ro
+      - ./.kube/jenkins:/run/kube:ro
+      # Lets Jenkins start containers. It also gives Jenkins full control of
+      # Docker on this computer: fine for practice, not for a shared server.
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks: [default, kind]
+
+  registry:
+    image: registry:3
+    container_name: calc-registry
+    ports:
+      - "127.0.0.1:5001:5000"
+    volumes:
+      - registry_data:/var/lib/registry
+    networks: [default, kind]
+
+networks:
+  kind:
+    external: true
+
+volumes:
+  jenkins_home:
+  registry_data:

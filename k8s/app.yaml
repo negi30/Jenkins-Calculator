@@ -1,0 +1,75 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: calculator
+  namespace: calculator
+spec:
+  replicas: 2
+  revisionHistoryLimit: 5        # versions you can roll back to
+  progressDeadlineSeconds: 90
+  selector:
+    matchLabels:
+      app: calculator
+  strategy:
+    rollingUpdate:
+      maxUnavailable: 0          # start a new pod before stopping an old one
+      maxSurge: 1
+  template:
+    metadata:
+      labels:
+        app: calculator
+    spec:
+      automountServiceAccountToken: false   # the app never calls Kubernetes
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: calculator
+          image: IMAGE_PLACEHOLDER          # filled in by scripts/deploy.sh
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: CACHE_BYTES
+              value: "8388608"              # 8 MB
+          resources:
+            requests:
+              cpu: 50m
+              memory: 32Mi
+            limits:
+              cpu: 500m
+              memory: 128Mi                 # going over this restarts the pod (OOMKilled)
+          readinessProbe:                   # failing: stop sending it requests
+            httpGet: { path: /health, port: http }
+            periodSeconds: 3
+          livenessProbe:                    # failing repeatedly: restart it
+            httpGet: { path: /health, port: http }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 3
+          lifecycle:
+            preStop:                        # let traffic move away before stopping
+              sleep:
+                seconds: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: calculator
+  namespace: calculator
+spec:
+  type: NodePort
+  selector:
+    app: calculator
+  ports:
+    - port: 80
+      targetPort: http
+      nodePort: 30080            # reached at localhost:8088, see k8s/kind.yaml
