@@ -34,6 +34,7 @@ starts for each build and deletes afterwards.
 | Memory limit | Sends 20,000 requests, then fails if the server uses over 64 MB or doesn't shut down cleanly |
 | Docker image | Packages the program that was just tested and pushes it to the local registry |
 | Deploy | Updates Kubernetes, checks the live version and an answer, and rolls back on failure |
+| Deploy to cloud | Optional: does the same on a public server. Skipped until you [set one up](cloud/README.md) |
 
 Jenkins checks for new commits about every 2 minutes. A full build takes about a
 minute once the images are downloaded (measured on an Apple Silicon Mac).
@@ -142,6 +143,7 @@ A bad value stops the server at startup with a message that says why.
 | `k8s/` | The cluster, namespace, deployment and service |
 | `jenkins/`, `compose.yaml` | Local Jenkins and the image registry |
 | `scripts/` | Start, stop, deploy and memory check scripts |
+| `cloud/` | Optional deployment to AWS EC2, with a [guide](cloud/README.md) |
 
 ## Exercises
 

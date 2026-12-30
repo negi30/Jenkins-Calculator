@@ -119,6 +119,18 @@ pipeline {
                 sh 'bash scripts/deploy.sh'
             }
         }
+
+        stage('Deploy to cloud') {
+            // Skipped until you set CLOUD_HOST in Jenkins: see cloud/README.md.
+            when {
+                expression { return env.CLOUD_HOST ? true : false }
+            }
+            steps {
+                withCredentials([sshUserPrivateKey(credentialsId: 'cloud-deploy-key', keyFileVariable: 'SSH_KEY')]) {
+                    sh 'bash cloud/deploy.sh'
+                }
+            }
+        }
     }
 
     post {

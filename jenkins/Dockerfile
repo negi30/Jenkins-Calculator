@@ -12,4 +12,4 @@ RUN git config --system --add safe.directory /project \
     && git config --system --add safe.directory /project/.git
 USER jenkins
 
-RUN jenkins-plugin-cli --plugins workflow-aggregator git junit docker-workflow pipeline-graph-view
+RUN jenkins-plugin-cli --plugins workflow-aggregator git junit docker-workflow credentials-binding ssh-credentials pipeline-graph-view
