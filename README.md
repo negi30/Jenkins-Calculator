@@ -1,4 +1,4 @@
-# C++ calculator with a Jenkins, Docker and Kubernetes pipeline
+# Jenkins-Calculator : C++ calculator with a Jenkins, Docker and Kubernetes pipeline
 
 A small calculator web API in C++20, and a complete CI/CD pipeline around it that
 runs on your own computer. Each commit is built, tested, packaged and deployed to
