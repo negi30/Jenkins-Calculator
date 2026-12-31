@@ -51,9 +51,10 @@ back free servers that are almost idle for a week, and a small calculator is.
 
 ## 2. Get a free domain name
 
-HTTPS needs a domain name. At [DuckDNS](https://www.duckdns.org), sign in, add a
-name, and set its **current ip** to the server's address. To skip this and use plain
-HTTP, leave the name out of the command below.
+The site also works on the server's IP address, but a name is easier to remember and
+can move to a new server. At [DuckDNS](https://www.duckdns.org), sign in, add a
+name, and set its **current ip** to the server's address. To skip this and use
+only the IP address, leave the name out of the command below.
 
 ## 3. Set up the server
 
@@ -64,8 +65,9 @@ Run this from the project folder, with your own address and name:
 ```
 
 It installs Kubernetes and Caddy, and creates a separate key for Jenkins. That
-takes a few minutes. Caddy gets a free Let's Encrypt certificate and renews it by
-itself. If it stops with an error, run it again. At the end it prints two values that you need next: `CLOUD_HOST_KEY`
+takes a few minutes. Caddy gets free Let's Encrypt certificates for the name and the
+IP address, and renews them by itself. The one for the IP address lasts only about 6
+days, so it's renewed often. If it stops with an error, run it again. At the end it prints two values that you need next: `CLOUD_HOST_KEY`
 (the line that starts with `ssh-ed25519`) and `CLOUD_HOST`.
 
 ## 4. Connect Jenkins
@@ -96,7 +98,7 @@ properties**, tick **Environment variables** and add both:
 
 Save, then click **Build Now** on the `calculator` job. The **Cloud**
 stage was skipped until now. When it passes, open `https://` followed by your
-domain name.
+domain name or IP address.
 
 To stop deploying to the server, delete `CLOUD_HOST` from that page.
 
@@ -110,8 +112,8 @@ To stop deploying to the server, delete `CLOUD_HOST` from that page.
   are, and SSH accepts keys, not passwords.
 - **Failed deployments roll back** to the previous version by themselves.
 
-The site has no login, so anyone with the address can use it. The plain server
-address (without the domain name) still answers over HTTP.
+The site has no login, so anyone with the address can use it. Requests
+for any other name that points to the server are answered over plain HTTP.
 
 ## Fitting in 1 GB of memory
 

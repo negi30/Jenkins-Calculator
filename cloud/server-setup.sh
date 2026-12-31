@@ -7,7 +7,7 @@ set -euo pipefail
 # Everything is in a function so that bash reads the whole script before it
 # starts, because the script itself arrives through standard input.
 main() {
-    local deploy_key=$1 domain=${2:-}
+    local deploy_key=$1 domain=${2:-} ip=${3:-}
 
     allow_pod_traffic
     allow_web_traffic
@@ -95,7 +95,7 @@ YAML
     write_kubeconfig
     write_deploy_command
 
-    install_web_server "$domain"
+    install_web_server "$domain" "$ip"
 
     echo "==> Done. CLOUD_HOST_KEY, the server's identity for Jenkins, is:"
     cut -d' ' -f1,2 /etc/ssh/ssh_host_ed25519_key.pub
@@ -147,10 +147,10 @@ add_swap() {
     grep -q '^/swapfile ' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab
 }
 
-# Caddy receives all visitors and passes them to the calculator in Kubernetes. With
-# a domain, it also gets a free certificate and renews it by itself.
+# Caddy receives all visitors and passes them to the calculator in Kubernetes. It
+# gets free certificates for the domain and the IP address, and renews them itself.
 install_web_server() {
-    local domain=$1 repo=https://dl.cloudsmith.io/public/caddy/stable
+    local domain=$1 ip=$2 repo=https://dl.cloudsmith.io/public/caddy/stable
     local keyring=/usr/share/keyrings/caddy-stable-archive-keyring.gpg
     echo "==> Installing the web server (Caddy)"
     if ! command -v caddy >/dev/null; then
@@ -161,8 +161,12 @@ install_web_server() {
         DEBIAN_FRONTEND=noninteractive apt-get install -yq caddy
     fi
     {
+        # Browsers don't say which site they want when the address is an IP.
+        [[ -z $ip ]] || printf '{\n\tdefault_sni %s\n}\n\n' "$ip"
         # Port 30080 is the calculator's port in k8s/app.yaml.
         [[ -z $domain ]] || printf '%s {\n\treverse_proxy 127.0.0.1:30080\n}\n\n' "$domain"
+        # Let's Encrypt only gives IP addresses its "shortlived" (6-day) certificates.
+        [[ -z $ip ]] || printf '%s {\n\ttls {\n\t\tissuer acme {\n\t\t\tprofile shortlived\n\t\t}\n\t}\n\treverse_proxy 127.0.0.1:30080\n}\n\n' "$ip"
         printf ':80 {\n\treverse_proxy 127.0.0.1:30080\n}\n'
     } > /etc/caddy/Caddyfile
     caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null 2>&1
