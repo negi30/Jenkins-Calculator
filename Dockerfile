@@ -2,7 +2,9 @@
 # the same Debian release as ci/Dockerfile so that the C library matches.
 FROM debian:trixie-slim
 
-COPY --chmod=755 build/calc-server /usr/local/bin/calc-server
+# "build" is for this computer; the pipeline uses "build-cloud" for the server.
+ARG BUILD_DIR=build
+COPY --chmod=755 ${BUILD_DIR}/calc-server /usr/local/bin/calc-server
 
 ARG APP_VERSION=dev
 ENV APP_VERSION=${APP_VERSION}

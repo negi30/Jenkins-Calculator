@@ -1,3 +1,4 @@
 # Send Docker only the compiled program.
 *
 !build/calc-server
+!build-cloud/calc-server

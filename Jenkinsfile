@@ -120,14 +120,44 @@ pipeline {
             }
         }
 
-        stage('Deploy to cloud') {
+        stage('Cloud') {
             // Skipped until you set CLOUD_HOST in Jenkins: see cloud/README.md.
             when {
+                beforeAgent true
                 expression { return env.CLOUD_HOST ? true : false }
             }
-            steps {
-                withCredentials([sshUserPrivateKey(credentialsId: 'cloud-deploy-key', keyFileVariable: 'SSH_KEY')]) {
-                    sh 'bash cloud/deploy.sh'
+            stages {
+                stage('Build for the server') {
+                    // The same source, compiled for the server's x86-64 processor.
+                    agent {
+                        dockerfile {
+                            dir 'ci'
+                            reuseNode true
+                        }
+                    }
+                    steps {
+                        sh '''
+                            cmake -S . -B build-cloud -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+                                -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=x86_64 \
+                                -DCMAKE_CXX_COMPILER=x86_64-linux-gnu-g++ \
+                                -DCMAKE_CXX_FLAGS="-isystem /usr/local/include"
+                            cmake --build build-cloud --target calc-server
+                        '''
+                    }
+                }
+
+                stage('Deploy to cloud') {
+                    steps {
+                        withCredentials([sshUserPrivateKey(credentialsId: 'cloud-deploy-key', keyFileVariable: 'SSH_KEY')]) {
+                            sh '''
+                                export IMAGE="$IMAGE-amd64"
+                                docker build --platform linux/amd64 --provenance=false \
+                                    --build-arg BUILD_DIR=build-cloud \
+                                    --build-arg APP_VERSION="$VERSION" -t "$IMAGE" .
+                                bash cloud/deploy.sh
+                            '''
+                        }
+                    }
                 }
             }
         }

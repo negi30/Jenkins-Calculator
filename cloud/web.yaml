@@ -1,0 +1,13 @@
+# Connects port 80 of the server to the calculator.
+apiVersion: v1
+kind: Service
+metadata:
+  name: calculator-web
+  namespace: calculator
+spec:
+  type: LoadBalancer
+  selector:
+    app: calculator
+  ports:
+    - port: 80
+      targetPort: http

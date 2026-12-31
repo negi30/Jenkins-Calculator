@@ -9,17 +9,22 @@ set -euo pipefail
 main() {
     local deploy_key=$1
 
+    allow_pod_traffic
+    add_swap
+
     echo "==> Installing Kubernetes (k3s)"
     if ! command -v k3s >/dev/null; then
-        # metrics-server is optional and would use scarce memory.
+        # Leaves out every add-on that the calculator doesn't use, because they are
+        # too heavy for a server with 1 GB of memory. "servicelb" stays: it
+        # connects port 80 of the server to the calculator.
         curl -sfL https://get.k3s.io |
-            INSTALL_K3S_CHANNEL=stable sh -s - server --disable metrics-server
+            INSTALL_K3S_CHANNEL=stable sh -s - server \
+            --disable traefik,coredns,metrics-server,local-storage \
+            --disable-helm-controller
     fi
 
     echo "==> Waiting for Kubernetes"
     wait_for "the node" k3s kubectl wait --for=condition=Ready node --all --timeout=5s
-    wait_for "the web entry point" \
-        k3s kubectl -n kube-system rollout status deployment/traefik --timeout=5s
 
     echo "==> Creating the calculator namespace and its limited account"
     k3s kubectl apply -f - <<'YAML'
@@ -63,9 +68,6 @@ rules:
   - apiGroups: [""]
     resources: [pods, pods/log]
     verbs: [get, list, watch]
-  - apiGroups: [networking.k8s.io]
-    resources: [ingresses]
-    verbs: [get, list, create, update, patch]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -97,9 +99,43 @@ YAML
     cut -d' ' -f1,2 /etc/ssh/ssh_host_ed25519_key.pub
 }
 
-# Tries a command for up to 5 minutes.
+# Oracle's Ubuntu images come with firewall rules that reject all traffic to and
+# from pods. This lifts only those: SSH and the rest stay as Oracle set them, and
+# the cloud network's own firewall still decides what the internet can reach.
+allow_pod_traffic() {
+    local rules=/etc/iptables/rules.v4
+    local pods=(INPUT -s 10.42.0.0/16 -j ACCEPT)   # the k3s pod network
+    local reject=(FORWARD -j REJECT --reject-with icmp-host-prohibited)
+    if [[ ! -f $rules ]] || ! grep -q '^-A FORWARD -j REJECT' "$rules"; then
+        return   # not an Oracle image, or already done
+    fi
+    echo "==> Letting Kubernetes traffic through the server's firewall"
+    # The running rules, then the file that is loaded at every restart.
+    iptables -C "${pods[@]}" 2>/dev/null || iptables -I "${pods[@]}"
+    while iptables -D "${reject[@]}" 2>/dev/null; do :; done
+    [[ -f $rules.before-calculator ]] || cp "$rules" "$rules.before-calculator"
+    sed -i -e '/^-A FORWARD -j REJECT/d' \
+        -e '0,/^-A INPUT /s//-A INPUT -s 10.42.0.0\/16 -j ACCEPT\n-A INPUT /' "$rules"
+}
+
+# Kubernetes barely fits in 1 GB, so small servers get 2 GB of disk as spare memory.
+add_swap() {
+    local memory_kb
+    memory_kb=$(awk '/^MemTotal/ {print $2}' /proc/meminfo)
+    if (( memory_kb > 1900000 )) || [[ -n $(swapon --show --noheadings) ]]; then
+        return   # enough memory, or already done
+    fi
+    echo "==> Adding 2 GB of swap space"
+    [[ -f /swapfile ]] || fallocate -l 2G /swapfile
+    chmod 600 /swapfile
+    mkswap /swapfile >/dev/null
+    swapon /swapfile
+    grep -q '^/swapfile ' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab
+}
+
+# Tries a command for up to 10 minutes, because small servers start slowly.
 wait_for() {
-    local what=$1 deadline=$((SECONDS + 300))
+    local what=$1 deadline=$((SECONDS + 600))
     shift
     until "$@" >/dev/null 2>&1; do
         if (( SECONDS > deadline )); then

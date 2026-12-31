@@ -22,7 +22,8 @@ jenkins_key="$project/.cloud/jenkins_key"
 [[ -f $jenkins_key ]] || ssh-keygen -q -t ed25519 -N '' -C jenkins-deploy -f "$jenkins_key"
 
 ssh -i "$admin_key" -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new \
-    -o ConnectTimeout=15 "ubuntu@$host" \
+    -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=20 \
+    "ubuntu@$host" \
     "sudo bash -s -- '$(cat "$jenkins_key.pub")'" < "$project/cloud/server-setup.sh"
 
 echo

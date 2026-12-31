@@ -21,7 +21,7 @@ docker save "$IMAGE" | gzip | cloud import
 {
     sed "s|IMAGE_PLACEHOLDER|$IMAGE|" k8s/app.yaml
     echo "---"
-    cat cloud/ingress.yaml
+    cat cloud/web.yaml
 } | cloud deploy   # rolls back by itself if the new pods don't start
 
 url="http://$CLOUD_HOST"
