@@ -1,25 +1,25 @@
 #!/usr/bin/env bash
 # Runs on the server as root, started by cloud/setup.sh.
-# Installs k3s (a small Kubernetes) and a "deploy" user that can only deploy the
-# calculator.
+# Installs k3s (a small Kubernetes), Caddy (the web server that handles HTTPS) and
+# a "deploy" user that can only deploy the calculator.
 set -euo pipefail
 
 # Everything is in a function so that bash reads the whole script before it
 # starts, because the script itself arrives through standard input.
 main() {
-    local deploy_key=$1
+    local deploy_key=$1 domain=${2:-}
 
     allow_pod_traffic
+    allow_web_traffic
     add_swap
 
     echo "==> Installing Kubernetes (k3s)"
     if ! command -v k3s >/dev/null; then
         # Leaves out every add-on that the calculator doesn't use, because they are
-        # too heavy for a server with 1 GB of memory. "servicelb" stays: it
-        # connects port 80 of the server to the calculator.
+        # too heavy for a server with 1 GB of memory.
         curl -sfL https://get.k3s.io |
             INSTALL_K3S_CHANNEL=stable sh -s - server \
-            --disable traefik,coredns,metrics-server,local-storage \
+            --disable traefik,servicelb,coredns,metrics-server,local-storage \
             --disable-helm-controller
     fi
 
@@ -95,6 +95,8 @@ YAML
     write_kubeconfig
     write_deploy_command
 
+    install_web_server "$domain"
+
     echo "==> Done. CLOUD_HOST_KEY, the server's identity for Jenkins, is:"
     cut -d' ' -f1,2 /etc/ssh/ssh_host_ed25519_key.pub
 }
@@ -118,6 +120,18 @@ allow_pod_traffic() {
         -e '0,/^-A INPUT /s//-A INPUT -s 10.42.0.0\/16 -j ACCEPT\n-A INPUT /' "$rules"
 }
 
+# The same firewall also rejects visitors, so let in HTTP and HTTPS.
+allow_web_traffic() {
+    local rules=/etc/iptables/rules.v4 port
+    [[ -f $rules ]] || return 0
+    for port in 80 443; do
+        iptables -C INPUT -p tcp --dport "$port" -j ACCEPT 2>/dev/null ||
+            iptables -I INPUT -p tcp --dport "$port" -j ACCEPT
+        grep -q "^-A INPUT -p tcp --dport $port -j ACCEPT" "$rules" ||
+            sed -i "0,/^-A INPUT /s//-A INPUT -p tcp --dport $port -j ACCEPT\n-A INPUT /" "$rules"
+    done
+}
+
 # Kubernetes barely fits in 1 GB, so small servers get 2 GB of disk as spare memory.
 add_swap() {
     local memory_kb
@@ -131,6 +145,29 @@ add_swap() {
     mkswap /swapfile >/dev/null
     swapon /swapfile
     grep -q '^/swapfile ' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab
+}
+
+# Caddy receives all visitors and passes them to the calculator in Kubernetes. With
+# a domain, it also gets a free certificate and renews it by itself.
+install_web_server() {
+    local domain=$1 repo=https://dl.cloudsmith.io/public/caddy/stable
+    local keyring=/usr/share/keyrings/caddy-stable-archive-keyring.gpg
+    echo "==> Installing the web server (Caddy)"
+    if ! command -v caddy >/dev/null; then
+        curl -fsSL "$repo/gpg.key" | gpg --dearmor --yes -o "$keyring"
+        echo "deb [signed-by=$keyring] $repo/deb/debian any-version main" \
+            > /etc/apt/sources.list.d/caddy-stable.list
+        apt-get update -q
+        DEBIAN_FRONTEND=noninteractive apt-get install -yq caddy
+    fi
+    {
+        # Port 30080 is the calculator's port in k8s/app.yaml.
+        [[ -z $domain ]] || printf '%s {\n\treverse_proxy 127.0.0.1:30080\n}\n\n' "$domain"
+        printf ':80 {\n\treverse_proxy 127.0.0.1:30080\n}\n'
+    } > /etc/caddy/Caddyfile
+    caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null 2>&1
+    systemctl enable caddy >/dev/null 2>&1
+    systemctl restart caddy
 }
 
 # Tries a command for up to 10 minutes, because small servers start slowly.

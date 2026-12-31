@@ -18,21 +18,18 @@ cloud() {
 echo "sending $IMAGE"
 docker save "$IMAGE" | gzip | cloud import
 
-{
-    sed "s|IMAGE_PLACEHOLDER|$IMAGE|" k8s/app.yaml
-    echo "---"
-    cat cloud/web.yaml
-} | cloud deploy   # rolls back by itself if the new pods don't start
+sed "s|IMAGE_PLACEHOLDER|$IMAGE|" k8s/app.yaml |
+    cloud deploy   # rolls back by itself if the new pods don't start
 
-url="http://$CLOUD_HOST"
+url="http://$CLOUD_HOST"   # redirects to https if the server has a domain
 expected="{\"version\":\"$VERSION\"}"
 live=""
 for _ in {1..20}; do
-    live=$(curl -fsS --max-time 5 "$url/version" || true)
+    live=$(curl -fsSL --max-time 5 "$url/version" || true)
     [[ $live == "$expected" ]] && break
     sleep 2
 done
-answer=$(curl -fsS --max-time 5 -H 'Content-Type: text/plain' --data '(2+3)*4' "$url/calculate" || true)
+answer=$(curl -fsSL --max-time 5 -H 'Content-Type: text/plain' --data '(2+3)*4' "$url/calculate" || true)
 
 if [[ $live != "$expected" || $answer != '{"result":20}' ]]; then
     echo "the public check failed: version '$live', answer '$answer'"

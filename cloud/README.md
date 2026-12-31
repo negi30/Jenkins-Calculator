@@ -6,8 +6,9 @@ cluster, is sent to the server.
 
 ```
 Jenkins on your computer --(SSH: image)--> Oracle server
-                                           └── Kubernetes (k3s)
-Visitors --(HTTP, port 80)-------------------> calculator, 2 pods
+                                           ├── Caddy (web server, HTTPS)
+                                           └── Kubernetes (k3s): calculator, 2 pods
+Visitors --(HTTPS)-------------------------> Caddy --> calculator
 ```
 
 The app stays online when your computer is off. You only need Jenkins to deploy.
@@ -35,11 +36,11 @@ set:
 | Networking | A public subnet, with a public IPv4 address |
 | SSH keys | Paste the contents of `.cloud/server.pem.pub` |
 
-Then open port 80 for this server only:
+Then open the web ports for this server only:
 
 1. On the instance's **Networking** tab, open its network, then **Security →
-   Create Network Security Group**. Add one rule: ingress, source CIDR `0.0.0.0/0`,
-   protocol TCP, destination port 80.
+   Create Network Security Group**. Add two rules, for destination ports 80 and
+   443: ingress, source CIDR `0.0.0.0/0`, protocol TCP.
 2. Back on the instance's **Networking** tab, click **Edit** next to **Network
    security groups** and add the group.
 
@@ -48,19 +49,26 @@ Copy the **Public IPv4 address** from the same tab.
 Always Free allows two servers of this size, in your home region. Oracle may take
 back free servers that are almost idle for a week, and a small calculator is.
 
-## 2. Set up the server
+## 2. Get a free domain name
 
-Run this from the project folder, with your own address and key file:
+HTTPS needs a domain name. At [DuckDNS](https://www.duckdns.org), sign in, add a
+name, and set its **current ip** to the server's address. To skip this and use plain
+HTTP, leave the name out of the command below.
+
+## 3. Set up the server
+
+Run this from the project folder, with your own address and name:
 
 ```bash
-./cloud/setup.sh 203.0.113.10 .cloud/server.pem
+./cloud/setup.sh 203.0.113.10 .cloud/server.pem your-name.duckdns.org
 ```
 
-It installs Kubernetes and creates a separate key for Jenkins. That takes a few
-minutes. If it stops with an error, run it again. At the end it prints two values that you need next: `CLOUD_HOST_KEY`
+It installs Kubernetes and Caddy, and creates a separate key for Jenkins. That
+takes a few minutes. Caddy gets a free Let's Encrypt certificate and renews it by
+itself. If it stops with an error, run it again. At the end it prints two values that you need next: `CLOUD_HOST_KEY`
 (the line that starts with `ssh-ed25519`) and `CLOUD_HOST`.
 
-## 3. Connect Jenkins
+## 4. Connect Jenkins
 
 **Add the deploy key.** Copy it to your clipboard:
 
@@ -83,12 +91,12 @@ properties**, tick **Environment variables** and add both:
 
 | Name | Value |
 |---|---|
-| `CLOUD_HOST` | The server's address, without `http://` |
+| `CLOUD_HOST` | Your domain name, or the server's address if you have none. Leave out `https://` |
 | `CLOUD_HOST_KEY` | The whole `ssh-ed25519 ...` line |
 
 Save, then click **Build Now** on the `calculator` job. The **Cloud**
-stage was skipped until now. When it passes, open `http://` followed by your
-server's address.
+stage was skipped until now. When it passes, open `https://` followed by your
+domain name.
 
 To stop deploying to the server, delete `CLOUD_HOST` from that page.
 
@@ -98,17 +106,17 @@ To stop deploying to the server, delete `CLOUD_HOST` from that page.
   tunnels or read the cluster's secrets. Jenkins never has your Oracle login or
   the server's admin key.
 - **Jenkins checks the server's identity** before it sends anything.
-- **Kubernetes isn't open to the internet.** Only port 80 and SSH are, and SSH
-  accepts keys, not passwords.
+- **Kubernetes isn't open to the internet.** Only ports 80 and 443 and SSH
+  are, and SSH accepts keys, not passwords.
 - **Failed deployments roll back** to the previous version by themselves.
 
-The site uses plain HTTP and has no login. That's fine for a calculator, but not
-for passwords or personal data. HTTPS needs a domain name.
+The site has no login, so anyone with the address can use it. The plain server
+address (without the domain name) still answers over HTTP.
 
 ## Fitting in 1 GB of memory
 
 `server-setup.sh` adds 2 GB of swap and installs k3s without the parts that the
-calculator doesn't use: Traefik, CoreDNS, metrics-server, local storage and the
+calculator doesn't use: Traefik, ServiceLB, CoreDNS, metrics-server, local storage and the
 Helm controller. With all of them, this server was too overloaded to finish the
 setup. Pods can't look up names without CoreDNS, which the calculator never does.
 
@@ -117,7 +125,9 @@ setup. Pods can't look up names without CoreDNS, which the calculator never does
 | Problem | Fix |
 |---|---|
 | Setup or Jenkins can't connect: "timed out" | Check that the instance is running and that the address is right |
-| The setup works but the site doesn't open | Check that the security group is attached and allows port 80 |
+| The setup works but the site doesn't open | Check that the security group is attached and allows ports 80 and 443 |
+| `https://` doesn't open | Check that the domain name points to the server. Then see why on the server: `sudo journalctl -u caddy` |
+| The server has a new address | Update it at DuckDNS, then run `setup.sh` again and update `CLOUD_HOST_KEY` |
 | "Host key verification failed" | `CLOUD_HOST` or `CLOUD_HOST_KEY` doesn't match this server. Run `setup.sh` again and copy both values |
 | `exec format error` in the pod logs | The server isn't x86-64. Arm servers need a different build |
 
