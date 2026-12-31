@@ -37,6 +37,7 @@ TEST_F(ServerTest, ServesPageHealthAndVersion) {
     const auto page = http.Get("/");
     ASSERT_TRUE(page);
     EXPECT_EQ(page->status, 200);
+    EXPECT_NE(page->body.find("rel=\"icon\""), std::string::npos);
     const auto health = http.Get("/health");
     ASSERT_TRUE(health);
     EXPECT_EQ(health->body, "ok");
